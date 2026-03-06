@@ -527,10 +527,38 @@ const LicensingSystem = ({ onBack }) => {
     }
   };
 
-  const handleCopyLicense = () => {
+  const handleCopyLicense = async () => {
     if (generatedLicense) {
-      navigator.clipboard.writeText(generatedLicense.licenseKey);
-      addToast('info', 'Chave copiada para a área de transferência');
+      try {
+        // Try modern clipboard API first
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(generatedLicense.licenseKey);
+          addToast('info', 'Chave copiada para a área de transferência');
+        } else {
+          // Fallback for older browsers or permission issues
+          const textArea = document.createElement('textarea');
+          textArea.value = generatedLicense.licenseKey;
+          textArea.style.position = 'fixed';
+          textArea.style.left = '-9999px';
+          textArea.style.top = '-9999px';
+          document.body.appendChild(textArea);
+          textArea.focus();
+          textArea.select();
+          
+          try {
+            document.execCommand('copy');
+            addToast('info', 'Chave copiada para a área de transferência');
+          } catch (e) {
+            addToast('warning', `Chave: ${generatedLicense.licenseKey}`);
+          }
+          
+          document.body.removeChild(textArea);
+        }
+      } catch (err) {
+        // If clipboard fails, show the key in a toast so user can copy manually
+        console.warn('Clipboard error:', err);
+        addToast('info', `Chave: ${generatedLicense.licenseKey}`);
+      }
     }
   };
 
