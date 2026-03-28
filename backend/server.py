@@ -9,15 +9,28 @@ from pydantic import BaseModel, Field, ConfigDict
 from typing import List
 import uuid
 from datetime import datetime, timezone
+from contextlib import asynccontextmanager
 
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
+# MongoDB connection pool configuration for better performance
 mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+db_name = os.environ['DB_NAME']
+
+# Connection pool settings for optimized performance
+client = AsyncIOMotorClient(
+    mongo_url,
+    maxPoolSize=50,  # Maximum number of connections in the pool
+    minPoolSize=10,  # Minimum number of connections to maintain
+    serverSelectionTimeoutMS=5000,  # Timeout for server selection
+    socketTimeoutMS=45000,  # Socket timeout in milliseconds
+    connectTimeoutMS=20000,  # Connection timeout in milliseconds
+    retryWrites=True,  # Enable retry writes for better reliability
+    retryReads=True,  # Enable retry reads for better reliability
+)
+db = client[db_name]
 
 # Create the main app without a prefix
 app = FastAPI()
@@ -55,9 +68,24 @@ async def create_status_check(input: StatusCheckCreate):
     return status_obj
 
 @api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
+async def get_status_checks(limit: int = 100, skip: int = 0):
+    """
+    Get status checks with pagination support for better performance.
+    
+    Args:
+        limit: Maximum number of records to return (default: 100, max: 1000)
+        skip: Number of records to skip for pagination (default: 0)
+    """
+    # Limit the maximum number of records to prevent performance issues
+    limit = min(limit, 1000)
+    
+    # Query with projection and pagination
+    cursor = db.status_checks.find(
+        {}, 
+        {"_id": 0}  # Exclude MongoDB's _id field
+    ).sort("timestamp", -1).skip(skip).limit(limit)
+    
+    status_checks = await cursor.to_list(length=limit)
     
     # Convert ISO string timestamps back to datetime objects
     for check in status_checks:
@@ -83,6 +111,21 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
+
+# Create indexes for better query performance
+@app.on_event("startup")
+async def create_indexes():
+    """Create database indexes on startup for optimized query performance."""
+    try:
+        # Create index on client_name for faster filtering
+        await db.status_checks.create_index("client_name", background=True)
+        # Create index on timestamp for time-based queries
+        await db.status_checks.create_index("timestamp", background=True)
+        # Create compound index for combined queries
+        await db.status_checks.create_index([("client_name", 1), ("timestamp", -1)], background=True)
+        logger.info("Database indexes created successfully")
+    except Exception as e:
+        logger.error(f"Error creating indexes: {e}")
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
