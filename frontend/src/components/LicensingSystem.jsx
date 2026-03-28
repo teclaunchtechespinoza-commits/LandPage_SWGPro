@@ -423,8 +423,8 @@ const LicensingSystem = ({ onBack }) => {
     setToasts(prev => prev.filter(t => t.id !== id));
   }, []);
 
-  // Form handlers
-  const handleChange = (field, value) => {
+  // Form handlers - memoized to prevent unnecessary re-renders
+  const handleChange = useCallback((field, value) => {
     let formattedValue = value;
     
     if (field === 'customerDocument') {
@@ -440,9 +440,9 @@ const LicensingSystem = ({ onBack }) => {
     if (errors[field]) {
       setErrors(prev => ({ ...prev, [field]: null }));
     }
-  };
+  }, [formData.documentType, errors]);
 
-  const validateForm = () => {
+  const validateForm = useCallback(() => {
     const newErrors = {};
 
     if (!formData.customerName.trim()) {
@@ -477,9 +477,10 @@ const LicensingSystem = ({ onBack }) => {
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
-  };
+  }, [formData.customerName, formData.customerDocument, formData.documentType, 
+      formData.region, formData.vehicleVin, formData.equipmentType, formData.equipmentSerial]);
 
-  const handleGenerateLicense = async () => {
+  const handleGenerateLicense = useCallback(async () => {
     if (!validateForm()) {
       addToast('error', 'Por favor, corrija os erros no formulário');
       return;
@@ -527,7 +528,7 @@ const LicensingSystem = ({ onBack }) => {
     }
   };
 
-  const handleCopyLicense = async () => {
+  const handleCopyLicense = useCallback(async () => {
     if (generatedLicense) {
       try {
         // Try modern clipboard API first
@@ -560,9 +561,9 @@ const LicensingSystem = ({ onBack }) => {
         addToast('info', `Chave: ${generatedLicense.licenseKey}`);
       }
     }
-  };
+  }, [generatedLicense, addToast]);
 
-  const handleNewLicense = () => {
+  const handleNewLicense = useCallback(() => {
     setFormData({
       customerName: '',
       customerDocument: '',
@@ -583,9 +584,9 @@ const LicensingSystem = ({ onBack }) => {
     setScreenshots([]);
     setGeneratedLicense(null);
     setErrors({});
-  };
+  }, []);
 
-  const handleSelectLicense = (license) => {
+  const handleSelectLicense = useCallback((license) => {
     setGeneratedLicense(license);
     setFormData({
       customerName: license.customerName,
@@ -605,15 +606,15 @@ const LicensingSystem = ({ onBack }) => {
       observations: license.observations || ''
     });
     setScreenshots(license.screenshots?.map((data, idx) => ({ id: idx, data })) || []);
-  };
+  }, []);
 
-  const handleDeleteLicense = (id) => {
+  const handleDeleteLicense = useCallback((id) => {
     setLicenses(prev => prev.filter(l => l.id !== id));
     if (generatedLicense?.id === id) {
       handleNewLicense();
     }
     addToast('info', 'Licença removida');
-  };
+  }, [generatedLicense, handleNewLicense, addToast]);
 
   return (
     <div className="min-h-screen bg-midnight-900 p-4 md:p-8">
